@@ -66,20 +66,41 @@ Registers can be addressed by friendly name (`speed_ref`, `status_word`,
 (`lfr`, `eta`, `cmd`, ...; case-insensitive), or by a raw numeric Modbus
 address (`8502`, `0x2136`) for anything not in the map.
 
-```sh
-# Read one or more registers once
-uv run modbus-poll --port 5020 status_word speed_ref
+### Quickstart
 
-# Watch output frequency ramp in real time (e.g. against the simulator)
-uv run modbus-poll --port 5020 output_freq --watch --interval 0.5
+1. Start the simulator in one terminal (leave it running):
+   ```sh
+   uv run modbus-simulator
+   ```
+   This listens on `0.0.0.0:5020` by default.
 
-# Write a register
-uv run modbus-set --port 5020 speed_ref 25.0
+2. From a **second terminal**, in the same project directory, read a couple
+   of registers once:
+   ```sh
+   uv run modbus-poll --port 5020 status_word cmd_word
+   ```
 
-# Against real hardware
-uv run modbus-poll --host 10.0.0.5 --port 502 status_word
-uv run modbus-set --host 10.0.0.5 --port 502 cmd_word 0x000F
-```
+3. Bring the drive up to `OPERATION_ENABLED` by writing the CiA 402 control
+   word in the standard three steps:
+   ```sh
+   uv run modbus-set --port 5020 cmd_word 0x0006
+   uv run modbus-set --port 5020 cmd_word 0x0007
+   uv run modbus-set --port 5020 cmd_word 0x000F
+   ```
+
+4. Set a speed reference and watch the output frequency ramp up to it live:
+   ```sh
+   uv run modbus-set --port 5020 speed_ref 25.0
+   uv run modbus-poll --port 5020 output_freq --watch --interval 0.5
+   ```
+   Ctrl+C stops the watch loop.
+
+5. Point the same commands at real hardware instead of the simulator by
+   swapping `--host`/`--port`:
+   ```sh
+   uv run modbus-poll --host 10.0.0.5 --port 502 status_word
+   uv run modbus-set --host 10.0.0.5 --port 502 cmd_word 0x000F
+   ```
 
 Connection failures, unknown register names, and Modbus errors are reported
 as a single `error: ...` line on stderr with a non-zero exit code.
