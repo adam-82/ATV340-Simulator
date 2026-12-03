@@ -31,6 +31,7 @@ drops into an interactive console.
 | `--slave-id` | `0` | Modbus device/slave id |
 | `--speed-ramp-hz-per-s` | `10.0` | Simulated accel/decel rate |
 | `--initial-speed-ref` | `0.0` | Initial speed reference, Hz |
+| `--quick-stop-mode` | `fst6` | What the drive does after a quick stop (the drive's `QStd` parameter): `fst2` goes to Switch on disabled once stopped, `fst6` stays in Quick stop active until disable voltage (`0x0000`). Match your real drive's setting. |
 | `--log-level` | `INFO` | Logging level |
 | `--no-console` | off | Run headless (for scripted/CI use); blocks until Ctrl+C |
 
@@ -130,7 +131,9 @@ version 4.6). The spreadsheet itself isn't included in this repository.
 | Analog output 1 | AO1R | 5261 | R/W | |
 
 Writes to `R` registers are rejected with a Modbus exception response
-(ILLEGAL DATA ADDRESS, code 0x02), as on a real drive. `modbus-set` refuses
+(ILLEGAL DATA ADDRESS, code 0x02). A real drive also rejects them, but the
+ATV340 manuals only say it returns a code from 01 to 04, so confirm the
+exact code on hardware if your PLC logic depends on it. `modbus-set` refuses
 them up front. To simulate a fault, use the console's `fault` command.
 
 ## Testing

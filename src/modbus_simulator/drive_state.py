@@ -21,6 +21,13 @@ class DriveState(Enum):
     FAULT = auto()
 
 
+class QuickStopMode(Enum):
+    """[Quick stop mode] QStd: what the drive does once a quick stop completes."""
+
+    FST2 = "fst2"  # fast stop, then change to SWITCH_ON_DISABLED
+    FST6 = "fst6"  # fast stop, then stay in QUICK_STOP_ACTIVE until disable voltage
+
+
 class Command(Enum):
     """CiA 402 device-control commands, decoded from control word bits 0-3."""
 
@@ -113,6 +120,7 @@ def _status_word_for_state(state: DriveState) -> int:
 @dataclass
 class Drive:
     ramp_hz_per_s: float = 10.0
+    quick_stop_mode: QuickStopMode = QuickStopMode.FST6
 
     state: DriveState = DriveState.SWITCH_ON_DISABLED
     command_word: int = 0
@@ -170,6 +178,16 @@ class Drive:
             self.output_freq_hz = target
         else:
             self.output_freq_hz += max_step if delta > 0 else -max_step
+
+        # FST2: once the quick stop has brought the motor to rest, the drive
+        # leaves QUICK_STOP_ACTIVE on its own (transition 12).
+        if (
+            self.state == DriveState.QUICK_STOP_ACTIVE
+            and self.quick_stop_mode == QuickStopMode.FST2
+            and self.output_freq_hz == 0.0
+        ):
+            self.state = DriveState.SWITCH_ON_DISABLED
+            self.status_word = _status_word_for_state(self.state)
 
     def tick_realtime(self) -> None:
         now = time.monotonic()

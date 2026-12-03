@@ -7,7 +7,7 @@ import sys
 import threading
 
 from .console import SimulatorConsole
-from .drive_state import Drive
+from .drive_state import Drive, QuickStopMode
 from .server import start_server_thread
 
 
@@ -37,6 +37,15 @@ def build_parser() -> argparse.ArgumentParser:
         default=0.0,
         help="Initial speed reference in Hz (default: 0.0)",
     )
+    parser.add_argument(
+        "--quick-stop-mode",
+        type=QuickStopMode,
+        choices=list(QuickStopMode),
+        default=QuickStopMode.FST6,
+        metavar="{fst2,fst6}",
+        help="Drive [Quick stop mode] QStd: fst2 = go to Switch on disabled once stopped, "
+        "fst6 = stay in Quick stop active until disable voltage (default: fst6)",
+    )
     parser.add_argument("--log-level", default="INFO", help="Logging level (default: INFO)")
     parser.add_argument(
         "--no-console",
@@ -50,7 +59,9 @@ def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
     logging.basicConfig(level=args.log_level.upper())
 
-    drive = Drive(ramp_hz_per_s=args.speed_ramp_hz_per_s)
+    drive = Drive(
+        ramp_hz_per_s=args.speed_ramp_hz_per_s, quick_stop_mode=args.quick_stop_mode
+    )
     drive.set_speed_reference(args.initial_speed_ref)
 
     try:

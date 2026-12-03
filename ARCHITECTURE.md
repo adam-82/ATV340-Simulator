@@ -49,8 +49,18 @@ Pure logic, no Modbus/async imports, so it's fully testable in isolation.
   from `SWITCH_ON_DISABLED` does nothing; you need `0x0006` first. From
   `READY_TO_SWITCH_ON`, `0x000F` is the standard "switch on + enable
   operation" command and goes straight to `OPERATION_ENABLED`.
-  `QUICK_STOP_ACTIVE` only leaves via disable voltage (`0x0000`); the
-  optional direct return to `OPERATION_ENABLED` is not modelled.
+  There is no direct return from `QUICK_STOP_ACTIVE` to
+  `OPERATION_ENABLED`; the ATV340 Modbus manual (NVE61654) requires going
+  through `SWITCH_ON_DISABLED` first. How the drive gets there depends on
+  `quick_stop_mode`, which models the drive's [Quick stop mode] `QStd`
+  parameter (`--quick-stop-mode` on the CLI):
+  - `FST6` (default): stays in `QUICK_STOP_ACTIVE` after stopping, until
+    a disable voltage command (`0x0000`).
+  - `FST2`: `tick()` moves the drive to `SWITCH_ON_DISABLED` as soon as
+    output reaches 0.
+
+  The quick stop uses the normal `ramp_hz_per_s`; a separate fast-stop
+  ramp is not modelled.
 - `_status_word_for_state()`: the reverse — builds the status word a real
   drive would report for a given state.
 - `Drive.tick(dt)`: the one bit of "physics". Nudges `output_freq_hz`
@@ -157,6 +167,8 @@ connection failures, unknown registers, and Modbus errors as a one-line
 
 - `tests/test_drive_state.py` — pure unit tests of the state machine,
   ramping, faults and I/O, no networking.
+- `tests/test_quick_stop_mode.py` — FST2/FST6 quick stop behaviour and
+  the `--quick-stop-mode` flag.
 - `tests/test_regressions.py` — regression tests for the ramp ordering
   on writes and for register/value parsing in the CLI tools.
 - `tests/test_server_integration.py` — 7 tests that spin up a real server
