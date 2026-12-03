@@ -129,6 +129,10 @@ version 4.6). The spreadsheet itself isn't included in this repository.
 | Analog input 2 | AI2R | 5233 | R | |
 | Analog output 1 | AO1R | 5261 | R/W | |
 
+Writes to `R` registers are rejected with a Modbus exception response
+(ILLEGAL DATA ADDRESS, code 0x02), as on a real drive. `modbus-set` refuses
+them up front. To simulate a fault, use the console's `fault` command.
+
 ## Testing
 
 ```sh

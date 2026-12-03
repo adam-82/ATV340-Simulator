@@ -18,11 +18,11 @@ from .registers import (
     CMD_WORD,
     DIGITAL_INPUTS,
     DIGITAL_OUTPUTS,
-    FAULT_NAMES,
     FAULT_WORD,
     OUTPUT_FREQ,
     SPEED_REF,
     STATUS_WORD,
+    WRITABLE_REGISTERS,
     ALL_REGISTERS,
     CmdBits,
     DigitalInputBits,
@@ -117,16 +117,12 @@ def _check_range(value: int, low: int, high: int, text: str) -> int:
 def parse_value(register: Register | int, text: str) -> int:
     """Parse a user-typed value into the raw unsigned 16-bit value to write.
 
-    Rejects values that don't fit in 16 bits rather than silently wrapping
-    them (e.g. 4000 Hz would otherwise wrap to a large negative speed).
+    Rejects known read-only registers, and values that don't fit in 16 bits
+    rather than silently wrapping them (e.g. 4000 Hz would otherwise wrap to
+    a large negative speed).
     """
-    if register == FAULT_WORD:
-        if text.isdigit():
-            return _check_range(int(text), 0, 0xFFFF, text)
-        code = FAULT_NAMES.get(text.upper())
-        if code is None:
-            raise ValueError(f"unknown fault name {text!r}")
-        return to_u16(code)
+    if isinstance(register, Register) and register not in WRITABLE_REGISTERS:
+        raise ValueError(f"{register.name} is read-only")
     if register in _HZ_REGISTERS:
         return _check_range(round(float(text) * 10), -0x8000, 0x7FFF, text)
     # Accept either a signed or an unsigned reading of the 16 bits.

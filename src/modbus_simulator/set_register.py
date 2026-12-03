@@ -23,7 +23,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Register to write: a friendly name (speed_ref), a vendor code (lfr), "
         "or a raw address (8502, 0x2136)",
     )
-    parser.add_argument("value", help="Value to write (e.g. 25.0 for a Hz register, OCF for a fault, 0x0006 raw)")
+    parser.add_argument("value", help="Value to write (e.g. 25.0 for a Hz register, 0x0006 raw)")
     return parser
 
 

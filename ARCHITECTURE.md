@@ -79,7 +79,12 @@ every access:
    in effect during that time.
 2. If the access is a write to `CMD_WORD`, `SPEED_REF`, `DIGITAL_OUTPUTS`,
    or `ANALOG_OUTPUT_1`, decode the value and call the matching `Drive`
-   method. Writes to any other register are currently ignored.
+   method. A write that touches any other address (a read-only register
+   or an unmapped one) is rejected as a whole, before any of it is
+   applied, by returning `ExcCodes.ILLEGAL_ADDRESS` from the callback.
+   The client gets a Modbus exception response (code 0x02), as it would
+   from a real drive. The writable set is `WRITABLE_REGISTERS` in
+   `registers.py`.
 3. Write `Drive`'s current values into every register slot, so whatever
    was just read comes back fresh.
 
@@ -132,7 +137,9 @@ no CLI/UX concerns mixed in:
 - `format_value()`/`parse_value()` — display/parse a register's raw 16-bit
   value using the existing conversion helpers (`to_u16`/`from_u16`,
   `CmdBits`/`StatusBits`/`DigitalInputBits`/`DigitalOutputBits`,
-  `FAULT_CODES`/`FAULT_NAMES`) rather than new conversion logic. Note:
+  `FAULT_CODES`) rather than new conversion logic. `parse_value()` also
+  refuses known read-only registers, so `modbus-set` fails before sending
+  anything. Note:
   `IntFlag.__str__` just prints the bare int as of Python 3.11+, so display
   uses `.name` (pipe-joined member names, e.g.
   `QUICK_STOP|SWITCHED_ON_DISABLED|REMOTE`) instead.

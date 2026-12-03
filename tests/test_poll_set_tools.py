@@ -108,3 +108,24 @@ def test_poll_connection_refused_fails_cleanly(capsys):
     assert exc_info.value.code != 0
     err = capsys.readouterr().err
     assert "could not connect" in err
+
+
+def test_set_read_only_register_fails_cleanly(drive_and_port, capsys):
+    drive, port = drive_and_port
+
+    with pytest.raises(SystemExit) as exc_info:
+        set_register.main(_args(port, "fault_word", "9"))
+
+    assert exc_info.value.code == 2
+    assert "LFT is read-only" in capsys.readouterr().err
+    assert drive.fault_code == 0
+
+
+def test_set_reports_server_exception_for_unmapped_address(drive_and_port, capsys):
+    _drive, port = drive_and_port
+
+    with pytest.raises(SystemExit) as exc_info:
+        set_register.main(_args(port, "9999", "1"))
+
+    assert exc_info.value.code == 1
+    assert "error: write failed for 0x270F" in capsys.readouterr().err

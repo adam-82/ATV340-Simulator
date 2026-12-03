@@ -120,3 +120,28 @@ def test_analog_output_write_via_modbus_reflected_in_drive(drive_and_client):
     drive, client = drive_and_client
     _write(client, ANALOG_OUTPUT_1, to_u16(-500))
     assert drive.analog_outputs[0] == -500
+
+
+@pytest.mark.parametrize(
+    "register", [STATUS_WORD, OUTPUT_FREQ, FAULT_WORD, DIGITAL_INPUTS, ANALOG_INPUT_1]
+)
+def test_write_to_read_only_register_is_rejected(drive_and_client, register):
+    drive, client = drive_and_client
+    before = _read(client, register)
+
+    result = client.write_register(register.address, 9, device_id=DEVICE_ID)
+
+    assert result.isError()
+    assert result.exception_code == 0x02  # ILLEGAL DATA ADDRESS
+    assert _read(client, register) == before
+    assert drive.fault_code == 0
+
+
+def test_multi_register_write_touching_invalid_address_applies_nothing(drive_and_client):
+    drive, client = drive_and_client
+    # SPEED_REF is writable but the next address is unmapped, so the whole
+    # request must be rejected without changing the speed reference.
+    result = client.write_registers(SPEED_REF.address, [250, 1], device_id=DEVICE_ID)
+
+    assert result.isError()
+    assert drive.speed_ref_hz == 0.0

@@ -14,6 +14,7 @@ import asyncio
 import threading
 from collections.abc import Callable
 
+from pymodbus.constants import ExcCodes
 from pymodbus.server import ModbusTcpServer
 from pymodbus.simulator import SimData, SimDevice
 from pymodbus.simulator.simdata import DataType
@@ -29,6 +30,9 @@ def _build_simdata() -> list[SimData]:
     ]
 
 
+_WRITABLE_ADDRESSES = frozenset(register.address for register in regs.WRITABLE_REGISTERS)
+
+
 def _make_action(drive: Drive) -> Callable:
     async def action(function_code, start_address, address, count, current_registers, set_values):
         # Advance the ramp over the time elapsed *before* this access, using
@@ -37,8 +41,12 @@ def _make_action(drive: Drive) -> Callable:
         drive.tick_realtime()
 
         if set_values:
-            for i, value in enumerate(set_values):
-                addr = address + i
+            # Reject the whole request, before applying any of it, if it
+            # touches a read-only register or an unmapped address.
+            addresses = range(address, address + len(set_values))
+            if any(addr not in _WRITABLE_ADDRESSES for addr in addresses):
+                return ExcCodes.ILLEGAL_ADDRESS
+            for addr, value in zip(addresses, set_values):
                 if addr == regs.CMD_WORD.address:
                     drive.apply_command_word(value)
                 elif addr == regs.SPEED_REF.address:

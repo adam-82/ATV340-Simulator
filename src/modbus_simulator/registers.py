@@ -45,6 +45,10 @@ ALL_REGISTERS = [
     ANALOG_OUTPUT_1,
 ]
 
+# Registers with R/W access in the vendor map; all others are read-only and
+# a write to them is answered with a Modbus exception, as on a real drive.
+WRITABLE_REGISTERS = frozenset({CMD_WORD, SPEED_REF, DIGITAL_OUTPUTS, ANALOG_OUTPUT_1})
+
 
 class CmdBits(IntFlag):
     """CMD (control word) bits, standard CiA 402 profile."""
