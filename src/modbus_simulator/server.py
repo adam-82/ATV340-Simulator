@@ -5,8 +5,8 @@ pattern with a declarative SimData/SimDevice model plus a single per-device
 `action` callback invoked on every register access (read or write). This
 module uses that callback as the sync point between the Modbus wire format
 and the in-memory `Drive` state machine: on every access it applies any
-incoming write to the relevant `Drive` method, advances the drive's
-simulated time (`tick_realtime`), and republishes the drive's current state
+advances the drive's simulated time (`tick_realtime`), applies any incoming
+write to the relevant `Drive` method, and republishes the drive's current state
 into the register block before the response is sent.
 """
 
@@ -31,6 +31,11 @@ def _build_simdata() -> list[SimData]:
 
 def _make_action(drive: Drive) -> Callable:
     async def action(function_code, start_address, address, count, current_registers, set_values):
+        # Advance the ramp over the time elapsed *before* this access, using
+        # the old setpoint/state; applying the write first would integrate
+        # all that idle time against the new values and skip the ramp.
+        drive.tick_realtime()
+
         if set_values:
             for i, value in enumerate(set_values):
                 addr = address + i
@@ -42,8 +47,6 @@ def _make_action(drive: Drive) -> Callable:
                     drive.set_digital_output(value)
                 elif addr == regs.ANALOG_OUTPUT_1.address:
                     drive.set_analog_output(0, regs.from_u16(value))
-
-        drive.tick_realtime()
 
         def offset(addr: int) -> int:
             return addr - start_address

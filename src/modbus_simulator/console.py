@@ -58,6 +58,8 @@ class SimulatorConsole(cmd.Cmd):
         name, raw_value = parts[0].lower(), parts[1]
 
         if name == "speed_ref":
+            # Settle the ramp up to now before the setpoint changes.
+            self.drive.tick_realtime()
             self.drive.set_speed_reference(float(raw_value))
         elif name.startswith("di") and name[2:].isdigit():
             bit = int(name[2:]) - 1

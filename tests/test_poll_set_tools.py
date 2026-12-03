@@ -51,8 +51,9 @@ def test_poll_reads_register_by_raw_address(drive_and_port, capsys):
 
     poll.main(_args(port, "5202"))  # DIGITAL_INPUTS address
 
+    # A raw address that matches a mapped register decodes like its name.
     out = capsys.readouterr().out
-    assert "0x1452" in out
+    assert "IL1R: LI2 (0x0002)" in out
 
 
 def test_poll_reads_multiple_registers(drive_and_port, capsys):

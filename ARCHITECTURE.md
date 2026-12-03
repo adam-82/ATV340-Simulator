@@ -11,13 +11,12 @@ frequency, fault code, and digital/analog I/O. Everything else reads or
 writes that single object:
 
 ```
-                 ┌─────────────┐
-  Modbus client  │              │  console commands
- ───────────────►│    Drive     │◄─────────────────
-  (PLC/SCADA)     │  (state)     │   (you, typing)
-                 └─────────────┘
-                    ▲        ▲
-              server.py   console.py
+                  ┌─────────┐
+  Modbus client ─►│  Drive  │◄─ console commands
+  (PLC/SCADA)     │ (state) │   (you, typing)
+                  └─────────┘
+                    ▲     ▲
+            server.py     console.py
 ```
 
 Nothing is persisted — state lives in memory for the life of the process.
@@ -48,8 +47,10 @@ Pure logic, no Modbus/async imports, so it's fully testable in isolation.
 - `_status_word_for_state()`: the reverse — builds the status word a real
   drive would report for a given state.
 - `Drive.tick(dt)`: the one bit of "physics". Nudges `output_freq_hz`
-  toward `speed_ref_hz` by at most `ramp_hz_per_s * dt`, so speed changes
-  ramp instead of snapping instantly.
+  toward a target by at most `ramp_hz_per_s * dt`, so speed changes ramp
+  instead of snapping instantly. The target is `speed_ref_hz` only in
+  `OPERATION_ENABLED`; in every other state it is 0, so the motor ramps
+  down. In `FAULT`, output drops to 0 immediately.
 - `Drive.tick_realtime()`: wraps `tick()` using an internal monotonic
   clock, so callers don't have to track elapsed time themselves.
 
@@ -66,10 +67,12 @@ block passed in (not just the addresses touched by that request).
 The `action` callback (`_make_action` in `server.py`) does three things on
 every access:
 
-1. If the access is a write to `CMD_WORD`, `SPEED_REF`, `DIGITAL_OUTPUTS`,
+1. Call `drive.tick_realtime()` to advance the ramp by the real time
+   elapsed since the last access, using the setpoint and state that were
+   in effect during that time.
+2. If the access is a write to `CMD_WORD`, `SPEED_REF`, `DIGITAL_OUTPUTS`,
    or `ANALOG_OUTPUT_1`, decode the value and call the matching `Drive`
-   method.
-2. Call `drive.tick_realtime()` to advance the ramp by real elapsed time.
+   method. Writes to any other register are currently ignored.
 3. Write `Drive`'s current values into every register slot, so whatever
    was just read comes back fresh.
 
@@ -116,7 +119,9 @@ no CLI/UX concerns mixed in:
   ...) and a hand-written snake_case alias (`speed_ref`, `status_word`,
   ...) to its `Register`, both case-insensitive.
 - `resolve_register()` — alias lookup, falling back to `int(token, 0)` so a
-  raw address (`8502`, `0x2136`) works for anything not in the map.
+  raw address (`8502`, `0x2136`) works too. A raw address that matches a
+  mapped register resolves to that `Register`, so it is scaled and decoded
+  the same way as its name.
 - `format_value()`/`parse_value()` — display/parse a register's raw 16-bit
   value using the existing conversion helpers (`to_u16`/`from_u16`,
   `CmdBits`/`StatusBits`/`DigitalInputBits`/`DigitalOutputBits`,
@@ -137,6 +142,8 @@ connection failures, unknown registers, and Modbus errors as a one-line
 ## Tests
 
 - `tests/test_drive_state.py` — 9 pure unit tests, no networking.
+- `tests/test_regressions.py` — regression tests for the ramp ordering
+  on writes and for register/value parsing in the CLI tools.
 - `tests/test_server_integration.py` — 7 tests that spin up a real server
   on a loopback port and drive it with an actual `pymodbus` client,
   exercising the full path end to end.

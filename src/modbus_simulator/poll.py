@@ -8,7 +8,16 @@ import argparse
 import sys
 import time
 
+from pymodbus.exceptions import ModbusException
+
 from .mbclient import add_connection_args, connect, format_value, register_address, register_label, resolve_register
+
+
+def _positive_float(text: str) -> float:
+    value = float(text)
+    if value <= 0:
+        raise argparse.ArgumentTypeError(f"must be greater than 0, got {text}")
+    return value
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -25,7 +34,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--watch", action="store_true", help="Poll continuously until Ctrl+C")
     parser.add_argument(
-        "--interval", type=float, default=1.0, help="Seconds between reads in --watch mode (default: 1.0)"
+        "--interval", type=_positive_float, default=1.0, help="Seconds between reads in --watch mode (default: 1.0)"
     )
     return parser
 
@@ -60,6 +69,9 @@ def main(argv: list[str] | None = None) -> None:
             time.sleep(args.interval)
     except KeyboardInterrupt:
         pass
+    except ModbusException as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
     finally:
         client.close()
 

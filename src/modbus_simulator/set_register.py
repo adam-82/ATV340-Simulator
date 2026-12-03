@@ -7,6 +7,8 @@ Modbus client -- usable against this simulator or a real ATV340 drive.
 import argparse
 import sys
 
+from pymodbus.exceptions import ModbusException
+
 from .mbclient import add_connection_args, connect, parse_value, register_address, register_label, resolve_register
 
 
@@ -47,6 +49,9 @@ def main(argv: list[str] | None = None) -> None:
             print(f"error: write failed for {register_label(register)}: {result}", file=sys.stderr)
             raise SystemExit(1)
         print(f"{register_label(register)} <- {args.value}")
+    except ModbusException as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
     finally:
         client.close()
 

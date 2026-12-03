@@ -99,8 +99,13 @@ address (`8502`, `0x2136`) for anything not in the map.
    swapping `--host`/`--port`:
    ```sh
    uv run modbus-poll --host 10.0.0.5 --port 502 status_word
-   uv run modbus-set --host 10.0.0.5 --port 502 cmd_word 0x000F
    ```
+
+   > **Warning:** on a real drive, writes move real machinery. Writing
+   > `cmd_word 0x000F` to a drive that is already switched on with a
+   > non-zero speed reference **starts the motor**. Make sure the motor and
+   > load are safe to run, and follow the full `0x0006` → `0x0007` →
+   > `0x000F` sequence from step 3, before writing to live hardware.
 
 Connection failures, unknown register names, and Modbus errors are reported
 as a single `error: ...` line on stderr with a non-zero exit code.

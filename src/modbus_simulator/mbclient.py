@@ -54,6 +54,8 @@ REGISTER_ALIASES: dict[str, Register] = {
     **_FRIENDLY_ALIASES,
 }
 
+_REGISTERS_BY_ADDRESS: dict[int, Register] = {register.address: register for register in ALL_REGISTERS}
+
 _HZ_REGISTERS = {SPEED_REF, OUTPUT_FREQ}
 
 
@@ -61,16 +63,18 @@ def resolve_register(token: str) -> Register | int:
     """Resolve a user-typed register token to a known `Register` or a raw address.
 
     Accepts a friendly name (`speed_ref`), a vendor code (`lfr`), both
-    case-insensitively, or a raw numeric Modbus address (`8502`, `0x2136`)
-    for anything not in the map.
+    case-insensitively, or a raw numeric Modbus address (`8502`, `0x2136`).
+    A raw address that matches a mapped register resolves to that
+    `Register`, so it gets the same scaling and decoding as its name.
     """
     register = REGISTER_ALIASES.get(token.lower())
     if register is not None:
         return register
     try:
-        return int(token, 0)
+        address = int(token, 0)
     except ValueError:
         raise LookupError(f"unknown register {token!r}") from None
+    return _REGISTERS_BY_ADDRESS.get(address, address)
 
 
 def register_address(register: Register | int) -> int:
@@ -104,18 +108,29 @@ def format_value(register: Register | int, raw: int) -> str:
     return str(from_u16(raw))
 
 
+def _check_range(value: int, low: int, high: int, text: str) -> int:
+    if not low <= value <= high:
+        raise ValueError(f"value {text!r} out of range for a 16-bit register")
+    return to_u16(value)
+
+
 def parse_value(register: Register | int, text: str) -> int:
-    """Parse a user-typed value into the raw unsigned 16-bit value to write."""
+    """Parse a user-typed value into the raw unsigned 16-bit value to write.
+
+    Rejects values that don't fit in 16 bits rather than silently wrapping
+    them (e.g. 4000 Hz would otherwise wrap to a large negative speed).
+    """
     if register == FAULT_WORD:
         if text.isdigit():
-            return to_u16(int(text))
+            return _check_range(int(text), 0, 0xFFFF, text)
         code = FAULT_NAMES.get(text.upper())
         if code is None:
             raise ValueError(f"unknown fault name {text!r}")
         return to_u16(code)
     if register in _HZ_REGISTERS:
-        return to_u16(round(float(text) * 10))
-    return to_u16(int(text, 0))
+        return _check_range(round(float(text) * 10), -0x8000, 0x7FFF, text)
+    # Accept either a signed or an unsigned reading of the 16 bits.
+    return _check_range(int(text, 0), -0x8000, 0xFFFF, text)
 
 
 def connect(host: str, port: int) -> ModbusTcpClient:
