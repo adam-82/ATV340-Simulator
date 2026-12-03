@@ -30,7 +30,7 @@ drops into an interactive console.
 | `--port` | `5020` | TCP port (use `--port 502` to match a real PLC config; may need elevated privileges) |
 | `--slave-id` | `0` | Modbus device/slave id |
 | `--speed-ramp-hz-per-s` | `10.0` | Simulated accel/decel rate |
-| `--initial-speed-ref` | `0.0` | Initial speed reference, Hz |
+| `--initial-speed-ref` | `0.0` | Initial speed reference, Hz. Doesn't count as a reference received from the PLC (see [Drive behaviour](#drive-behaviour)) |
 | `--quick-stop-mode` | `fst6` | What the drive does after a quick stop (the drive's `QStd` parameter): `fst2` goes to Switch on disabled once stopped, `fst6` stays in Quick stop active until disable voltage (`0x0000`). Match your real drive's setting. |
 | `--log-level` | `INFO` | Logging level |
 | `--no-console` | off | Run headless (for scripted/CI use); blocks until Ctrl+C |
@@ -38,12 +38,33 @@ drops into an interactive console.
 ### Console commands
 
 - `status` — show the current drive state, registers, and I/O
-- `set speed_ref <hz>` — set the speed reference
+- `set speed_ref <hz>` — set the speed reference (counts as received, like a Modbus write)
 - `set di<n> <0|1>` — force digital input LI*n* (n = 1-6)
 - `set ai<n> <value>` — force analog input *n* (n = 1-2)
 - `fault <code_or_name>` — inject a fault, e.g. `fault 9` or `fault OCF`
 - `reset` — clear the current fault
 - `quit` / `exit` — stop the simulator
+
+## Drive behaviour
+
+The simulator follows the CiA 402 state machine as described in the ATV340
+Modbus manual (NVE61654):
+
+- **Startup sequence:** `0x0006` → `0x0007` → `0x000F`. Commands that aren't
+  valid from the current state are ignored.
+- **Speed reference must be received first:** the drive refuses to enter
+  `OPERATION_ENABLED` until a speed reference has been written at least once
+  (over Modbus or with the console's `set speed_ref`). Without one, `0x000F`
+  stops at `SWITCHED_ON`. If `0x000F` is the last command written when the
+  first reference arrives, the drive then enters `OPERATION_ENABLED`.
+- **Ramping:** the motor only runs in `OPERATION_ENABLED`, ramping towards
+  the speed reference at `--speed-ramp-hz-per-s`. Leaving that state ramps
+  it back to 0.
+- **Halt (bit 8):** with the Halt bit set, the motor ramps to 0 but the
+  drive stays in `OPERATION_ENABLED`. Clearing it ramps back to the
+  reference.
+- **Quick stop:** `0x0002` from `OPERATION_ENABLED`. What happens once the
+  motor stops depends on `--quick-stop-mode`.
 
 ## Commissioning CLI tools
 
@@ -81,20 +102,25 @@ address (`8502`, `0x2136`) for anything not in the map.
    uv run modbus-poll --port 5020 status_word cmd_word
    ```
 
-3. Bring the drive up to `OPERATION_ENABLED` by writing the CiA 402 control
-   word in the standard three steps:
+3. Set a speed reference. As on a real ATV340, the drive won't enter
+   `OPERATION_ENABLED` until it has received a speed reference at least
+   once, so send it before enabling:
+   ```sh
+   uv run modbus-set --port 5020 speed_ref 25.0
+   ```
+
+4. Bring the drive up to `OPERATION_ENABLED` by writing the CiA 402 control
+   word in the standard three steps, then watch the output frequency ramp
+   up to the reference live:
    ```sh
    uv run modbus-set --port 5020 cmd_word 0x0006
    uv run modbus-set --port 5020 cmd_word 0x0007
    uv run modbus-set --port 5020 cmd_word 0x000F
-   ```
-
-4. Set a speed reference and watch the output frequency ramp up to it live:
-   ```sh
-   uv run modbus-set --port 5020 speed_ref 25.0
    uv run modbus-poll --port 5020 output_freq --watch --interval 0.5
    ```
-   Ctrl+C stops the watch loop.
+   Ctrl+C stops the watch loop. To pause the motor without leaving
+   `OPERATION_ENABLED`, set the Halt bit (`cmd_word 0x010F`); clear it again
+   (`cmd_word 0x000F`) to ramp back up.
 
 5. Point the same commands at real hardware instead of the simulator by
    swapping `--host`/`--port`:

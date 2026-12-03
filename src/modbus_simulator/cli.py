@@ -59,10 +59,13 @@ def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
     logging.basicConfig(level=args.log_level.upper())
 
+    # The initial reference is set directly, not via set_speed_reference(),
+    # so it doesn't count as received from the PLC.
     drive = Drive(
-        ramp_hz_per_s=args.speed_ramp_hz_per_s, quick_stop_mode=args.quick_stop_mode
+        ramp_hz_per_s=args.speed_ramp_hz_per_s,
+        quick_stop_mode=args.quick_stop_mode,
+        speed_ref_hz=args.initial_speed_ref,
     )
-    drive.set_speed_reference(args.initial_speed_ref)
 
     try:
         _thread, stop = start_server_thread(args.host, args.port, drive, slave_id=args.slave_id)

@@ -134,6 +134,11 @@ class Drive:
     analog_inputs: list[int] = field(default_factory=lambda: [0, 0])
     analog_outputs: list[int] = field(default_factory=lambda: [0])
 
+    # The drive refuses transition 4 (-> OPERATION_ENABLED) until a speed
+    # reference has been received at least once. An initial `speed_ref_hz`
+    # passed to the constructor doesn't count; only `set_speed_reference()`.
+    speed_ref_received: bool = field(default=False, init=False)
+
     _prev_fault_reset_bit: bool = field(default=False, repr=False)
     _last_update: float = field(default_factory=time.monotonic, repr=False)
 
@@ -157,21 +162,39 @@ class Drive:
             command = _decode_command(
                 switch_on, enable_voltage, quick_stop, enable_operation
             )
-            self.state = _next_state(self.state, command)
+            next_state = _next_state(self.state, command)
+            if (
+                next_state == DriveState.OPERATION_ENABLED
+                and self.state != DriveState.OPERATION_ENABLED
+                and not self.speed_ref_received
+            ):
+                # Transition 4 must wait for the reference. From
+                # READY_TO_SWITCH_ON, transition 3 still happens.
+                next_state = DriveState.SWITCHED_ON
+            self.state = next_state
 
         self._prev_fault_reset_bit = fault_reset
         self.status_word = _status_word_for_state(self.state)
 
     def set_speed_reference(self, hz: float) -> None:
         self.speed_ref_hz = hz
+        if not self.speed_ref_received:
+            self.speed_ref_received = True
+            # The control word is level-triggered: an enable operation that
+            # was held back waiting for the reference completes now.
+            if self.state == DriveState.SWITCHED_ON:
+                self.apply_command_word(self.command_word)
 
     def tick(self, dt: float) -> None:
         if self.state == DriveState.FAULT:
             self.output_freq_hz = 0.0
             return
-        target = (
-            self.speed_ref_hz if self.state == DriveState.OPERATION_ENABLED else 0.0
+        # Halt (bit 8) stops the motor on the ramp but stays in
+        # OPERATION_ENABLED; clearing it ramps back up to the reference.
+        running = self.state == DriveState.OPERATION_ENABLED and not (
+            self.command_word & CmdBits.HALT
         )
+        target = self.speed_ref_hz if running else 0.0
         max_step = self.ramp_hz_per_s * dt
         delta = target - self.output_freq_hz
         if abs(delta) <= max_step:

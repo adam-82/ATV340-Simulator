@@ -52,6 +52,8 @@ def _read(client, register):
 
 
 def _bring_up(client):
+    # A PLC must send the speed reference before transition 4 is allowed.
+    _write(client, SPEED_REF, 0)
     cmd = CmdBits.ENABLE_VOLTAGE | CmdBits.QUICK_STOP
     _write(client, CMD_WORD, cmd)
     cmd |= CmdBits.SWITCH_ON
@@ -145,3 +147,26 @@ def test_multi_register_write_touching_invalid_address_applies_nothing(drive_and
 
     assert result.isError()
     assert drive.speed_ref_hz == 0.0
+
+
+def test_enable_operation_waits_for_speed_reference_over_modbus(drive_and_client):
+    drive, client = drive_and_client
+    for word in (0x0006, 0x0007, 0x000F):
+        _write(client, CMD_WORD, word)
+    assert drive.state.name == "SWITCHED_ON"
+
+    _write(client, SPEED_REF, to_u16(100))  # 10.0 Hz
+    assert _read(client, STATUS_WORD) & StatusBits.OPERATION_ENABLED
+
+
+def test_halt_bit_over_modbus_stops_motor_in_operation_enabled(drive_and_client):
+    drive, client = drive_and_client
+    _bring_up(client)
+    _write(client, SPEED_REF, to_u16(300))  # 30.0 Hz, ramp is 100 Hz/s
+    time.sleep(0.4)
+    assert from_u16(_read(client, OUTPUT_FREQ)) == 300
+
+    _write(client, CMD_WORD, 0x010F)
+    time.sleep(0.4)
+    assert _read(client, OUTPUT_FREQ) == 0
+    assert _read(client, STATUS_WORD) & StatusBits.OPERATION_ENABLED

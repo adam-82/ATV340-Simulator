@@ -25,6 +25,7 @@ def test_default_power_up_state():
 
 def test_cia402_bring_up_sequence_reaches_operation_enabled():
     drive = Drive()
+    drive.set_speed_reference(0.0)  # transition 4 needs a received reference
 
     # Shutdown: enable voltage + quick stop normal, switch-on still 0.
     drive.apply_command_word(cmd(CmdBits.ENABLE_VOLTAGE, CmdBits.QUICK_STOP))
@@ -50,6 +51,8 @@ def test_cia402_bring_up_sequence_reaches_operation_enabled():
 
 
 def _bring_up(drive: Drive) -> None:
+    if not drive.speed_ref_received:
+        drive.set_speed_reference(0.0)
     for word in (SHUTDOWN, SWITCH_ON, ENABLE_OPERATION):
         drive.apply_command_word(word)
 
@@ -151,6 +154,7 @@ def test_enable_operation_from_power_up_is_rejected():
 def test_switch_on_plus_enable_operation_from_ready_to_switch_on():
     # CiA 402 transitions 3 + 4 in one command.
     drive = Drive()
+    drive.set_speed_reference(0.0)
     drive.apply_command_word(SHUTDOWN)
     drive.apply_command_word(ENABLE_OPERATION)
     assert drive.state == DriveState.OPERATION_ENABLED

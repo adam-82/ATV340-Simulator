@@ -61,13 +61,24 @@ Pure logic, no Modbus/async imports, so it's fully testable in isolation.
 
   The quick stop uses the normal `ramp_hz_per_s`; a separate fast-stop
   ramp is not modelled.
+- `speed_ref_received`: the manual says transition 4 (to
+  `OPERATION_ENABLED`) "is possible only after the reference value has been
+  received once". `apply_command_word()` holds the drive in `SWITCHED_ON`
+  until `set_speed_reference()` has been called at least once. A
+  `speed_ref_hz` passed to the constructor (the CLI's `--initial-speed-ref`)
+  deliberately doesn't count. Because a real drive evaluates the control
+  word continuously rather than on writes, the first
+  `set_speed_reference()` re-applies the current command word, so a held
+  `0x000F` completes as soon as the reference arrives.
 - `_status_word_for_state()`: the reverse — builds the status word a real
   drive would report for a given state.
 - `Drive.tick(dt)`: the one bit of "physics". Nudges `output_freq_hz`
   toward a target by at most `ramp_hz_per_s * dt`, so speed changes ramp
   instead of snapping instantly. The target is `speed_ref_hz` only in
-  `OPERATION_ENABLED`; in every other state it is 0, so the motor ramps
-  down. In `FAULT`, output drops to 0 immediately.
+  `OPERATION_ENABLED` with the Halt bit (bit 8) clear; otherwise it is 0, so
+  the motor ramps down. Halt doesn't change the state: the drive stays in
+  `OPERATION_ENABLED` and ramps back up when the bit is cleared. In
+  `FAULT`, output drops to 0 immediately.
 - `Drive.tick_realtime()`: wraps `tick()` using an internal monotonic
   clock, so callers don't have to track elapsed time themselves.
 
@@ -169,20 +180,23 @@ connection failures, unknown registers, and Modbus errors as a one-line
   ramping, faults and I/O, no networking.
 - `tests/test_quick_stop_mode.py` — FST2/FST6 quick stop behaviour and
   the `--quick-stop-mode` flag.
+- `tests/test_reference_and_halt.py` — the reference-received check and
+  the Halt bit.
 - `tests/test_regressions.py` — regression tests for the ramp ordering
   on writes and for register/value parsing in the CLI tools.
-- `tests/test_server_integration.py` — 7 tests that spin up a real server
+- `tests/test_server_integration.py` — tests that spin up a real server
   on a loopback port and drive it with an actual `pymodbus` client,
   exercising the full path end to end.
-- `tests/test_poll_set_tools.py` — 8 tests covering `poll.py`/
+- `tests/test_poll_set_tools.py` — tests covering `poll.py`/
   `set_register.py` against a real server: reads by friendly name, vendor
   code, and raw address; a write followed by a read-back; and the clean
   failure paths (unknown register, connection refused).
 
 ## Known gaps / v1 scope cuts
 
-- `CmdBits.HALT` (bit 8) is defined but never read by `apply_command_word`
-  — accepted on the wire but has no effect.
+- Halt always stops on the ramp. A real drive stops according to its
+  `[Type of stop]` `Stt` parameter (ramp, fast stop, freewheel or DC
+  injection).
 - Only a representative subset of real I/O is modeled: digital inputs
   LI1–LI6, digital outputs R1/R2/DO1, analog inputs AI1/AI2, analog output
   AO1 — not the full ATV340 register spread (LI1–LI16, R1–R6, DO1–DO12,
