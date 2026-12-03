@@ -13,7 +13,8 @@ def test_write_after_idle_ramps_instead_of_jumping(monkeypatch):
     clock = [100.0]
     monkeypatch.setattr(drive_state.time, "monotonic", lambda: clock[0])
     drive = Drive(ramp_hz_per_s=10.0)
-    drive.apply_command_word(0x000F)
+    for word in (0x0006, 0x0007, 0x000F):
+        drive.apply_command_word(word)
     action = _make_action(drive)
 
     base = min(r.address for r in regs.ALL_REGISTERS)

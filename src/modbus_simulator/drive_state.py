@@ -21,18 +21,66 @@ class DriveState(Enum):
     FAULT = auto()
 
 
-def _compute_state(
+class Command(Enum):
+    """CiA 402 device-control commands, decoded from control word bits 0-3."""
+
+    DISABLE_VOLTAGE = auto()
+    QUICK_STOP = auto()
+    SHUTDOWN = auto()
+    SWITCH_ON = auto()  # also "disable operation" from OPERATION_ENABLED
+    ENABLE_OPERATION = auto()  # also "switch on + enable operation"
+
+
+def _decode_command(
     switch_on: bool, enable_voltage: bool, quick_stop: bool, enable_operation: bool
-) -> DriveState:
+) -> Command:
     if not enable_voltage:
-        return DriveState.SWITCH_ON_DISABLED
+        return Command.DISABLE_VOLTAGE
     if not quick_stop:
-        return DriveState.QUICK_STOP_ACTIVE
+        return Command.QUICK_STOP
     if not switch_on:
-        return DriveState.READY_TO_SWITCH_ON
+        return Command.SHUTDOWN
     if not enable_operation:
-        return DriveState.SWITCHED_ON
-    return DriveState.OPERATION_ENABLED
+        return Command.SWITCH_ON
+    return Command.ENABLE_OPERATION
+
+
+# CiA 402 (IEC 61800-7-201) state transitions; the comments give the
+# standard transition numbers. A command with no entry for the current state
+# is not a valid transition from it and leaves the state unchanged, as on a
+# real drive. FAULT is handled separately (only a fault reset leaves it), and
+# the optional transition 16 (QUICK_STOP_ACTIVE -> OPERATION_ENABLED) is not
+# supported, so recovering from a quick stop means re-running the sequence.
+_TRANSITIONS: dict[DriveState, dict[Command, DriveState]] = {
+    DriveState.SWITCH_ON_DISABLED: {
+        Command.SHUTDOWN: DriveState.READY_TO_SWITCH_ON,  # 2
+    },
+    DriveState.READY_TO_SWITCH_ON: {
+        Command.DISABLE_VOLTAGE: DriveState.SWITCH_ON_DISABLED,  # 7
+        Command.QUICK_STOP: DriveState.SWITCH_ON_DISABLED,  # 7
+        Command.SWITCH_ON: DriveState.SWITCHED_ON,  # 3
+        Command.ENABLE_OPERATION: DriveState.OPERATION_ENABLED,  # 3 + 4
+    },
+    DriveState.SWITCHED_ON: {
+        Command.DISABLE_VOLTAGE: DriveState.SWITCH_ON_DISABLED,  # 10
+        Command.QUICK_STOP: DriveState.SWITCH_ON_DISABLED,  # 10
+        Command.SHUTDOWN: DriveState.READY_TO_SWITCH_ON,  # 6
+        Command.ENABLE_OPERATION: DriveState.OPERATION_ENABLED,  # 4
+    },
+    DriveState.OPERATION_ENABLED: {
+        Command.DISABLE_VOLTAGE: DriveState.SWITCH_ON_DISABLED,  # 9
+        Command.QUICK_STOP: DriveState.QUICK_STOP_ACTIVE,  # 11
+        Command.SHUTDOWN: DriveState.READY_TO_SWITCH_ON,  # 8
+        Command.SWITCH_ON: DriveState.SWITCHED_ON,  # 5
+    },
+    DriveState.QUICK_STOP_ACTIVE: {
+        Command.DISABLE_VOLTAGE: DriveState.SWITCH_ON_DISABLED,  # 12
+    },
+}
+
+
+def _next_state(state: DriveState, command: Command) -> DriveState:
+    return _TRANSITIONS.get(state, {}).get(command, state)
 
 
 def _status_word_for_state(state: DriveState) -> int:
@@ -98,9 +146,10 @@ class Drive:
                 self.state = DriveState.SWITCH_ON_DISABLED
                 self.fault_code = 0
         else:
-            self.state = _compute_state(
+            command = _decode_command(
                 switch_on, enable_voltage, quick_stop, enable_operation
             )
+            self.state = _next_state(self.state, command)
 
         self._prev_fault_reset_bit = fault_reset
         self.status_word = _status_word_for_state(self.state)

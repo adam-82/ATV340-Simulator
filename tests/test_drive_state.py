@@ -9,6 +9,13 @@ def cmd(*bits: CmdBits) -> int:
     return value
 
 
+SHUTDOWN = 0x0006
+SWITCH_ON = 0x0007
+ENABLE_OPERATION = 0x000F
+DISABLE_VOLTAGE = 0x0000
+QUICK_STOP = 0x0002
+
+
 def test_default_power_up_state():
     drive = Drive()
     assert drive.state == DriveState.SWITCH_ON_DISABLED
@@ -43,14 +50,8 @@ def test_cia402_bring_up_sequence_reaches_operation_enabled():
 
 
 def _bring_up(drive: Drive) -> None:
-    drive.apply_command_word(
-        cmd(
-            CmdBits.SWITCH_ON,
-            CmdBits.ENABLE_VOLTAGE,
-            CmdBits.QUICK_STOP,
-            CmdBits.ENABLE_OPERATION,
-        )
-    )
+    for word in (SHUTDOWN, SWITCH_ON, ENABLE_OPERATION):
+        drive.apply_command_word(word)
 
 
 def test_speed_ramps_toward_setpoint_over_multiple_ticks():
@@ -135,3 +136,79 @@ def test_analog_input_output_round_trip():
 
     drive.set_analog_output(0, 1234)
     assert drive.analog_outputs == [1234]
+
+
+def test_enable_operation_from_power_up_is_rejected():
+    drive = Drive()
+    drive.apply_command_word(ENABLE_OPERATION)
+    assert drive.state == DriveState.SWITCH_ON_DISABLED
+    assert drive.status_word & StatusBits.SWITCHED_ON_DISABLED
+
+    drive.apply_command_word(SWITCH_ON)
+    assert drive.state == DriveState.SWITCH_ON_DISABLED
+
+
+def test_switch_on_plus_enable_operation_from_ready_to_switch_on():
+    # CiA 402 transitions 3 + 4 in one command.
+    drive = Drive()
+    drive.apply_command_word(SHUTDOWN)
+    drive.apply_command_word(ENABLE_OPERATION)
+    assert drive.state == DriveState.OPERATION_ENABLED
+
+
+def test_disable_operation_returns_to_switched_on():
+    drive = Drive()
+    _bring_up(drive)
+    drive.apply_command_word(SWITCH_ON)
+    assert drive.state == DriveState.SWITCHED_ON
+
+
+def test_shutdown_from_operation_enabled():
+    drive = Drive()
+    _bring_up(drive)
+    drive.apply_command_word(SHUTDOWN)
+    assert drive.state == DriveState.READY_TO_SWITCH_ON
+
+
+def test_quick_stop_only_from_operation_enabled():
+    drive = Drive()
+    drive.apply_command_word(QUICK_STOP)
+    assert drive.state == DriveState.SWITCH_ON_DISABLED
+
+    drive.apply_command_word(SHUTDOWN)
+    drive.apply_command_word(QUICK_STOP)
+    assert drive.state == DriveState.SWITCH_ON_DISABLED  # transition 7
+
+    _bring_up(drive)
+    drive.apply_command_word(QUICK_STOP)
+    assert drive.state == DriveState.QUICK_STOP_ACTIVE  # transition 11
+
+
+def test_quick_stop_active_needs_disable_voltage_and_full_restart():
+    drive = Drive(ramp_hz_per_s=10.0)
+    _bring_up(drive)
+    drive.set_speed_reference(20.0)
+    drive.tick(2.0)
+    drive.apply_command_word(QUICK_STOP)
+
+    # Enable operation / shutdown are not valid from QUICK_STOP_ACTIVE.
+    drive.apply_command_word(ENABLE_OPERATION)
+    assert drive.state == DriveState.QUICK_STOP_ACTIVE
+    drive.apply_command_word(SHUTDOWN)
+    assert drive.state == DriveState.QUICK_STOP_ACTIVE
+    drive.tick(1.0)
+    assert drive.output_freq_hz == 10.0  # still ramping down
+
+    drive.apply_command_word(DISABLE_VOLTAGE)
+    assert drive.state == DriveState.SWITCH_ON_DISABLED
+    _bring_up(drive)
+    assert drive.state == DriveState.OPERATION_ENABLED
+
+
+def test_disable_voltage_from_any_powered_state():
+    for setup in ((SHUTDOWN,), (SHUTDOWN, SWITCH_ON), (SHUTDOWN, SWITCH_ON, ENABLE_OPERATION)):
+        drive = Drive()
+        for word in setup:
+            drive.apply_command_word(word)
+        drive.apply_command_word(DISABLE_VOLTAGE)
+        assert drive.state == DriveState.SWITCH_ON_DISABLED

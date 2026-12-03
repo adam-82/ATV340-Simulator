@@ -41,9 +41,16 @@ Pure logic, no Modbus/async imports, so it's fully testable in isolation.
 - `DriveState`: the CiA 402 states (`SWITCH_ON_DISABLED`,
   `READY_TO_SWITCH_ON`, `SWITCHED_ON`, `OPERATION_ENABLED`,
   `QUICK_STOP_ACTIVE`, `FAULT`).
-- `_compute_state()`: derives the next state purely from the four control
-  bits (switch-on, enable-voltage, quick-stop, enable-operation) — no
-  hidden state.
+- `_decode_command()` + `_TRANSITIONS`: decode the four control bits
+  (switch-on, enable-voltage, quick-stop, enable-operation) into a CiA 402
+  command, then look up the next state from the *current* state using the
+  standard transition table. A command that isn't a valid transition from
+  the current state is ignored, as on a real drive. For example, `0x000F`
+  from `SWITCH_ON_DISABLED` does nothing; you need `0x0006` first. From
+  `READY_TO_SWITCH_ON`, `0x000F` is the standard "switch on + enable
+  operation" command and goes straight to `OPERATION_ENABLED`.
+  `QUICK_STOP_ACTIVE` only leaves via disable voltage (`0x0000`); the
+  optional direct return to `OPERATION_ENABLED` is not modelled.
 - `_status_word_for_state()`: the reverse — builds the status word a real
   drive would report for a given state.
 - `Drive.tick(dt)`: the one bit of "physics". Nudges `output_freq_hz`
@@ -141,7 +148,8 @@ connection failures, unknown registers, and Modbus errors as a one-line
 
 ## Tests
 
-- `tests/test_drive_state.py` — 9 pure unit tests, no networking.
+- `tests/test_drive_state.py` — pure unit tests of the state machine,
+  ramping, faults and I/O, no networking.
 - `tests/test_regressions.py` — regression tests for the ramp ordering
   on writes and for register/value parsing in the CLI tools.
 - `tests/test_server_integration.py` — 7 tests that spin up a real server
