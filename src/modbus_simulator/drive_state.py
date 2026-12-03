@@ -112,8 +112,6 @@ def _status_word_for_state(state: DriveState) -> int:
     if state == DriveState.SWITCH_ON_DISABLED:
         bits |= StatusBits.SWITCHED_ON_DISABLED
     bits |= StatusBits.REMOTE
-    if state == DriveState.OPERATION_ENABLED:
-        bits |= StatusBits.TARGET_REACHED
     return int(bits)
 
 
@@ -124,7 +122,6 @@ class Drive:
 
     state: DriveState = DriveState.SWITCH_ON_DISABLED
     command_word: int = 0
-    status_word: int = field(init=False, default=0)
     speed_ref_hz: float = 0.0
     output_freq_hz: float = 0.0
     fault_code: int = 0
@@ -142,8 +139,28 @@ class Drive:
     _prev_fault_reset_bit: bool = field(default=False, repr=False)
     _last_update: float = field(default_factory=time.monotonic, repr=False)
 
-    def __post_init__(self) -> None:
-        self.status_word = _status_word_for_state(self.state)
+    @property
+    def status_word(self) -> int:
+        """The status word, derived from the current state and output.
+
+        Bit 10 "Target reached" is only set in OPERATION_ENABLED, once the
+        output has reached its target (0 while Halt is set).
+        """
+        word = _status_word_for_state(self.state)
+        if (
+            self.state == DriveState.OPERATION_ENABLED
+            and self.output_freq_hz == self._target_hz()
+        ):
+            word |= StatusBits.TARGET_REACHED
+        return int(word)
+
+    def _target_hz(self) -> float:
+        # Halt (bit 8) stops the motor on the ramp but stays in
+        # OPERATION_ENABLED; clearing it ramps back up to the reference.
+        running = self.state == DriveState.OPERATION_ENABLED and not (
+            self.command_word & CmdBits.HALT
+        )
+        return self.speed_ref_hz if running else 0.0
 
     def apply_command_word(self, cmd: int) -> None:
         cmd &= 0xFFFF
@@ -174,7 +191,6 @@ class Drive:
             self.state = next_state
 
         self._prev_fault_reset_bit = fault_reset
-        self.status_word = _status_word_for_state(self.state)
 
     def set_speed_reference(self, hz: float) -> None:
         self.speed_ref_hz = hz
@@ -189,12 +205,7 @@ class Drive:
         if self.state == DriveState.FAULT:
             self.output_freq_hz = 0.0
             return
-        # Halt (bit 8) stops the motor on the ramp but stays in
-        # OPERATION_ENABLED; clearing it ramps back up to the reference.
-        running = self.state == DriveState.OPERATION_ENABLED and not (
-            self.command_word & CmdBits.HALT
-        )
-        target = self.speed_ref_hz if running else 0.0
+        target = self._target_hz()
         max_step = self.ramp_hz_per_s * dt
         delta = target - self.output_freq_hz
         if abs(delta) <= max_step:
@@ -210,7 +221,6 @@ class Drive:
             and self.output_freq_hz == 0.0
         ):
             self.state = DriveState.SWITCH_ON_DISABLED
-            self.status_word = _status_word_for_state(self.state)
 
     def tick_realtime(self) -> None:
         now = time.monotonic()
@@ -223,13 +233,11 @@ class Drive:
         self.fault_code = code
         self.output_freq_hz = 0.0
         self.state = DriveState.FAULT
-        self.status_word = _status_word_for_state(self.state)
 
     def reset_fault(self) -> None:
         if self.state == DriveState.FAULT:
             self.state = DriveState.SWITCH_ON_DISABLED
             self.fault_code = 0
-            self.status_word = _status_word_for_state(self.state)
 
     def set_digital_input(self, bit: int, value: bool) -> None:
         if value:

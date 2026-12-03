@@ -70,8 +70,13 @@ Pure logic, no Modbus/async imports, so it's fully testable in isolation.
   word continuously rather than on writes, the first
   `set_speed_reference()` re-applies the current command word, so a held
   `0x000F` completes as soon as the reference arrives.
-- `_status_word_for_state()`: the reverse — builds the status word a real
-  drive would report for a given state.
+- `_status_word_for_state()`: the reverse — builds the status-word bits a
+  real drive would report for a given state.
+- `Drive.status_word`: a read-only property, computed on every read from
+  the state bits plus bit 10 "Target reached". That bit is set only in
+  `OPERATION_ENABLED` once `output_freq_hz` has reached its target: the
+  speed reference, or 0 while Halt is set. Because it's computed, it can't
+  go stale when the reference changes between ticks.
 - `Drive.tick(dt)`: the one bit of "physics". Nudges `output_freq_hz`
   toward a target by at most `ramp_hz_per_s * dt`, so speed changes ramp
   instead of snapping instantly. The target is `speed_ref_hz` only in
@@ -182,6 +187,8 @@ connection failures, unknown registers, and Modbus errors as a one-line
   the `--quick-stop-mode` flag.
 - `tests/test_reference_and_halt.py` — the reference-received check and
   the Halt bit.
+- `tests/test_target_reached.py` — status word bit 10 while ramping, at
+  speed, halted, and outside `OPERATION_ENABLED`.
 - `tests/test_regressions.py` — regression tests for the ramp ordering
   on writes and for register/value parsing in the CLI tools.
 - `tests/test_server_integration.py` — tests that spin up a real server

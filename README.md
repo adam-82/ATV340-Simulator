@@ -63,6 +63,9 @@ Modbus manual (NVE61654):
 - **Halt (bit 8):** with the Halt bit set, the motor ramps to 0 but the
   drive stays in `OPERATION_ENABLED`. Clearing it ramps back to the
   reference.
+- **Target reached (status word bit 10):** set only in `OPERATION_ENABLED`
+  once the output frequency has reached the speed reference (or 0 Hz while
+  halted). It's clear while ramping, so a PLC can wait on it.
 - **Quick stop:** `0x0002` from `OPERATION_ENABLED`. What happens once the
   motor stops depends on `--quick-stop-mode`.
 
